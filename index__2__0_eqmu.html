@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>My Temp Mail</title>
+<style>
+body{font-family:system-ui,sans-serif;margin:0;padding:16px;background:#0f172a;color:#e2e8f0;max-width:600px;margin:auto}
+h1{font-size:22px}
+button,select{font-size:15px;padding:10px 14px;border:0;border-radius:8px;background:#2563eb;color:#fff;margin:4px 4px 4px 0}
+select{width:100%;background:#1e293b}
+.card{background:#1e293b;border-radius:10px;padding:12px;margin:8px 0;word-break:break-word}
+.muted{color:#94a3b8;font-size:13px}
+pre{white-space:pre-wrap;font-family:inherit}
+a{color:#60a5fa}
+</style>
+</head>
+<body>
+<h1>My Temp Mail</h1>
+<button id="new">New address</button><button id="copy">Copy</button><button id="ref">Refresh</button><button id="del">Delete</button>
+<select id="list" aria-label="Saved addresses"></select>
+<p id="status" class="muted"></p>
+<div id="inbox"></div>
+<p class="muted">Powered by <a href="https://www.guerrillamail.com" target="_blank" rel="noopener">Guerrilla Mail</a>. Emails are deleted after about 1 hour. Do not use for important accounts.</p>
+<script>
+const API='https://api.guerrillamail.com/ajax.php',$=id=>document.getElementById(id);
+let names=[];
+try{names=JSON.parse(localStorage.getItem('gm')||'[]')}catch(e){}
+const save=()=>{try{localStorage.setItem('gm',JSON.stringify(names))}catch(e){}};
+const current=()=>names[$('list').selectedIndex];
+const say=t=>$('status').textContent=t;
+const rand=n=>Array.from(crypto.getRandomValues(new Uint8Array(n)),b=>'abcdefghijklmnopqrstuvwxyz0123456789'[b%36]).join('');
+let address='';
+async function api(params){
+  const r=await fetch(API+'?'+new URLSearchParams(params));
+  if(!r.ok)throw new Error('Error '+r.status);
+  return r.json();
+}
+function draw(i=0){
+  $('list').replaceChildren(...names.map(n=>new Option(n)));
+  $('list').selectedIndex=names.length?i:-1;
+}
+async function load(){
+  const name=current();$('inbox').replaceChildren();address='';
+  if(!name)return say('Tap "New address" to start.');
+  try{
+    say('Loading...');
+    const u=await api({f:'set_email_user',email_user:name,lang:'en'});
+    const sid_token=u.sid_token;
+    const box=await api({f:'get_email_list',offset:0,sid_token});
+    if(current()!==name)return;
+    address=u.email_addr;
+    const msgs=box.list||[];
+    say(address+' | '+msgs.length+' message(s)');
+    $('inbox').replaceChildren(...msgs.map(m=>{
+      const d=document.createElement('div');d.className='card';
+      const t=document.createElement('b');t.textContent=m.mail_subject||'(no subject)';
+      const f=document.createElement('div');f.className='muted';f.textContent=m.mail_from||'';
+      d.append(t,f);
+      d.onclick=async()=>{
+        d.onclick=null;
+        try{
+          const full=await api({f:'fetch_email',email_id:m.mail_id,sid_token});
+          const doc=new DOMParser().parseFromString(full.mail_body||'','text/html');
+          doc.querySelectorAll('style,script').forEach(x=>x.remove());
+          const p=document.createElement('pre');p.textContent=doc.body.textContent.trim()||'(empty)';
+          d.append(p);
+        }catch(e){say(e.message)}
+      };
+      return d;
+    }));
+  }catch(e){say(e.message+'. Check internet and try again.')}
+}
+$('new').onclick=()=>{names.unshift(rand(14));save();draw();load()};
+$('copy').onclick=()=>{if(address)navigator.clipboard.writeText(address).then(()=>say('Copied: '+address),()=>say(address))};
+$('del').onclick=()=>{if(current()&&confirm('Remove this address from the list?')){names.splice($('list').selectedIndex,1);save();draw();load()}};
+$('ref').onclick=load;$('list').onchange=load;
+draw();load();
+</script>
+</body>
+</html>
